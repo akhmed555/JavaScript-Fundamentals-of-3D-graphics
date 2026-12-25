@@ -1,0 +1,303 @@
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D graphics</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            padding: 0;
+            margin: 0;
+        }
+
+        html,
+        body {
+            height: 100%;
+            overflow: hidden;
+        }
+
+        body {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background-color: #2d3047;
+            position: relative;
+        }
+
+        .rect {
+            width: 5px;
+            height: 5px;
+            background-color: tomato;
+            position: absolute;
+            transform: translate(-50%, -50%);
+            will-change: left, top;
+        }
+    </style>
+</head>
+
+<body>
+    <script>
+        const FOV_FACTOR = 1200;
+
+        let camera_position = {
+            x: 0,
+            y: 0,
+            z: -5
+        };
+
+        let dodecahedron_points = [];
+        let angle = 0;
+
+        function vec3RotateX(v, angle) {
+            const cosA = Math.cos(angle);
+            const sinA = Math.sin(angle);
+
+            return {
+                x: v.x,
+                y: v.y * cosA - v.z * sinA,
+                z: v.y * sinA + v.z * cosA
+            };
+        }
+
+        function project(point) {
+
+            const z = point.z - camera_position.z;
+
+            const scale = FOV_FACTOR / z;
+
+            return {
+                x: point.x * scale,
+                y: point.y * scale
+            };
+        }
+
+        // Золотое сечение
+        const phi = (1 + Math.sqrt(5)) / 2;
+
+        // 20 вершин додекаэдра
+        const vertices = [];
+
+        function addVertex(x, y, z) {
+            vertices.push({ x, y, z });
+        }
+
+        // 8 вершин кубической группы
+        for (let x of [-1, 1]) {
+            for (let y of [-1, 1]) {
+                for (let z of [-1, 1]) {
+                    addVertex(x, y, z);
+                }
+            }
+        }
+
+        // 12 дополнительных вершин
+        for (let a of [-1, 1]) {
+            for (let b of [-1, 1]) {
+
+                addVertex(0, a / phi, b * phi);
+                addVertex(a / phi, b * phi, 0);
+                addVertex(a * phi, 0, b / phi);
+
+            }
+        }
+
+        // Пять вершин каждой грани
+        const faces = [];
+
+        // Определяем пятиугольные грани
+        for (let i = 0; i < vertices.length; i++) {
+
+            for (let j = i + 1; j < vertices.length; j++) {
+
+                for (let k = j + 1; k < vertices.length; k++) {
+
+                    const a = vertices[i];
+                    const b = vertices[j];
+                    const c = vertices[k];
+
+                    const ab = {
+                        x: b.x - a.x,
+                        y: b.y - a.y,
+                        z: b.z - a.z
+                    };
+
+                    const ac = {
+                        x: c.x - a.x,
+                        y: c.y - a.y,
+                        z: c.z - a.z
+                    };
+
+                    const normal = {
+                        x: ab.y * ac.z - ab.z * ac.y,
+                        y: ab.z * ac.x - ab.x * ac.z,
+                        z: ab.x * ac.y - ab.y * ac.x
+                    };
+
+                    const len = Math.sqrt(
+                        normal.x ** 2 +
+                        normal.y ** 2 +
+                        normal.z ** 2
+                    );
+
+                    if (len < 0.00001) continue;
+
+                    normal.x /= len;
+                    normal.y /= len;
+                    normal.z /= len;
+
+                    const distance =
+                        normal.x * a.x +
+                        normal.y * a.y +
+                        normal.z * a.z;
+
+                    let onPlane = [];
+
+                    for (let n = 0; n < vertices.length; n++) {
+
+                        const p = vertices[n];
+
+                        const d =
+                            normal.x * p.x +
+                            normal.y * p.y +
+                            normal.z * p.z;
+
+                        if (Math.abs(d - distance) < 0.00001) {
+                            onPlane.push(n);
+                        }
+                    }
+
+                    if (onPlane.length === 5) {
+
+                        const sorted = onPlane.slice().sort((i1, i2) => {
+
+                            const p1 = vertices[i1];
+                            const p2 = vertices[i2];
+
+                            const cx = onPlane.reduce((s, n) =>
+                                s + vertices[n].x, 0) / 5;
+
+                            const cy = onPlane.reduce((s, n) =>
+                                s + vertices[n].y, 0) / 5;
+
+                            const cz = onPlane.reduce((s, n) =>
+                                s + vertices[n].z, 0) / 5;
+
+                            const u = {
+                                x: p1.x - cx,
+                                y: p1.y - cy,
+                                z: p1.z - cz
+                            };
+
+                            const v = {
+                                x: p2.x - cx,
+                                y: p2.y - cy,
+                                z: p2.z - cz
+                            };
+
+                            const axis = {
+                                x: normal.y * u.z - normal.z * u.y,
+                                y: normal.z * u.x - normal.x * u.z,
+                                z: normal.x * u.y - normal.y * u.x
+                            };
+
+                            const angle1 = Math.atan2(
+                                u.x * axis.x +
+                                u.y * axis.y +
+                                u.z * axis.z,
+                                u.x * v.x +
+                                u.y * v.y +
+                                u.z * v.z
+                            );
+
+                            return angle1;
+                        });
+
+                        const key = onPlane.slice().sort((a, b) => a - b).join(',');
+
+                        if (!faces.some(f => f.key === key)) {
+                            faces.push({
+                                key,
+                                indices: sorted
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        // Генерация точек внутри пятиугольных граней
+        const STEPS = 18;
+
+        for (let face of faces) {
+
+            const points = face.indices.map(i => vertices[i]);
+
+            // Разбиваем пятиугольник на три треугольника
+            for (let i = 1; i < 4; i++) {
+
+                const A = points[0];
+                const B = points[i];
+                const C = points[i + 1];
+
+                for (let j = 0; j <= STEPS; j++) {
+
+                    for (let k = 0; k <= STEPS - j; k++) {
+
+                        const u = j / STEPS;
+                        const v = k / STEPS;
+                        const w = 1 - u - v;
+
+                        dodecahedron_points.push({
+                            x: A.x * w + B.x * u + C.x * v,
+                            y: A.y * w + B.y * u + C.y * v,
+                            z: A.z * w + B.z * u + C.z * v
+                        });
+
+                        const rect = document.createElement('div');
+                        rect.classList.add('rect');
+                        document.body.append(rect);
+                    }
+                }
+            }
+        }
+
+        const rectElements = document.querySelectorAll('.rect');
+
+        function animate() {
+
+            angle += 0.02;
+
+            const centerX = window.innerWidth / 2;
+            const centerY = window.innerHeight / 2;
+
+            for (let i = 0; i < dodecahedron_points.length; i++) {
+
+                let point = dodecahedron_points[i];
+
+                let rotated_point = vec3RotateX(point, angle);
+
+                let projected_point = project(rotated_point);
+
+                rectElements[i].style.left =
+                    (projected_point.x + centerX) + 'px';
+
+                rectElements[i].style.top =
+                    (projected_point.y + centerY) + 'px';
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        console.log("Vertices:", vertices.length);
+        console.log("Faces:", faces.length);
+        console.log("Points:", dodecahedron_points.length);
+
+        animate();
+
+    </script>
+</body>
+
+</html>
